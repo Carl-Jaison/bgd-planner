@@ -511,8 +511,8 @@ function renderTasks() {
       '<input type="date" id="f-date" value="' + esc(taskFocus.date) + '">' +
     '</div>' +
     '<div class="focus"><strong>Top priorities — ' + esc(r.label) + '</strong> <span class="muted small">(open tasks due in this period plus anything overdue, highest priority first)</span>' +
-      (focus.length ? '<ol>' + focus.slice(0, 15).map((t) => '<li data-task="' + esc(t.id) + '"><span class="pill ' + t.priority.toLowerCase() + '">' + esc(t.priority) + '</span> <span class="t">' + esc(t.title) + '</span> <span class="muted small">' + esc(t.assignee || 'Unassigned') + ' · ' + (t.due < today ? '<span class="overdue">overdue since ' + esc(niceDate(t.due)) + '</span>' : esc(niceDate(t.due))) + '</span></li>').join('') + '</ol>' +
-        (focus.length > 15 ? '<div class="muted small">+' + (focus.length - 15) + ' more</div>' : '') : '<div class="muted" style="margin-top:6px">Nothing due in this period.</div>') +
+      (focus.length ? '<ol>' + focus.slice(0, focusShowAll ? focus.length : 15).map((t) => '<li data-task="' + esc(t.id) + '"><span class="pill ' + t.priority.toLowerCase() + '">' + esc(t.priority) + '</span> <span class="t">' + esc(t.title) + '</span> <span class="muted small">' + esc(t.assignee || 'Unassigned') + ' · ' + (t.due < today ? '<span class="overdue">overdue since ' + esc(niceDate(t.due)) + '</span>' : esc(niceDate(t.due))) + '</span></li>').join('') + '</ol>' +
+        (focus.length > 15 ? '<button class="btn link" id="f-more">' + (focusShowAll ? 'Show fewer' : 'Show ' + (focus.length - 15) + ' more') + '</button>' : '') : '<div class="muted" style="margin-top:6px">Nothing due in this period.</div>') +
     '</div>' +
     '<div class="board">' + TASK_STATUSES.map((s) => {
       const items = shown.filter((t) => t.status === s).sort((a, b) => (PRI_RANK[a.priority] - PRI_RANK[b.priority]) || (a.due || '9999').localeCompare(b.due || '9999'));
@@ -523,7 +523,8 @@ function renderTasks() {
   const rerender = () => renderTasks();
   $('#t-q').addEventListener('input', (e) => { taskFilter.q = e.target.value; clearTimeout(window._tq); window._tq = setTimeout(() => { rerender(); const i = $('#t-q'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250); });
   $('#t-assignee').onchange = (e) => { taskFilter.assignee = e.target.value; rerender(); };
-  $('#f-today').onclick = () => { taskFocus = { mode: 'day', date: today }; rerender(); };
+  if ($('#f-more')) $('#f-more').onclick = () => { focusShowAll = !focusShowAll; rerender(); };
+  $('#f-today').onclick =() => { taskFocus = { mode: 'day', date: today }; rerender(); };
   $('#f-week').onclick = () => { taskFocus = { mode: 'week', date: today }; rerender(); };
   $('#f-mode').onchange = (e) => { taskFocus.mode = e.target.value; rerender(); };
   $('#f-date').onchange = (e) => { if (e.target.value) { taskFocus.date = e.target.value; rerender(); } };
@@ -596,6 +597,7 @@ function editTask(t) {
 // Rule-based (no AI service needed): one task per line or bullet; short
 // heading lines ("Venue:") become the category for the lines under them.
 let taskDump = '';
+let focusShowAll = false; // "Show N more" under Top priorities
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 const NOT_NAMES = /^(need|needs|want|have|has|try|how|what|why|when|who|remember|plan|going|also|remind|note|nothing|time|we|i|you|they|need|ask|tell|call|email|send|get|make|check|talk|invite|book|follow|reach|write|draft|share|set|fix|find|confirm|decide|add|build|keep|start|look|go|be|due|by|and|or|the|a|an|this|that|it)$/i;
