@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>BGD Planner</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="boot" class="boot">Loading the BGD Planner…</div>
+
+  <!-- Sign-in -->
+  <div id="login" class="login hidden">
+    <div class="login-card">
+      <div class="brand-lg">Bangalore Global Dialogue</div>
+      <div class="muted">Planner · invite-only</div>
+      <div id="google-signin" class="hidden" style="margin-top:20px">
+        <div id="google-btn"></div>
+        <div class="or"><span>or</span></div>
+      </div>
+      <div id="login-step-email">
+        <label for="login-email">Your email</label>
+        <input id="login-email" type="email" placeholder="name@example.com" autocomplete="email">
+        <button id="login-send" class="btn primary wide">Email me a sign-in code</button>
+      </div>
+      <div id="login-step-code" class="hidden">
+        <label for="login-code">6-digit code</label>
+        <input id="login-code" inputmode="numeric" maxlength="6" placeholder="123456" autocomplete="one-time-code">
+        <button id="login-verify" class="btn primary wide">Sign in</button>
+        <button id="login-back" class="btn link">Use a different email</button>
+      </div>
+      <p id="login-msg" class="muted small"></p>
+    </div>
+  </div>
+
+  <!-- App -->
+  <div id="app" class="hidden">
+    <header class="topbar">
+      <div class="brand">Bangalore Global Dialogue <span>Planner</span></div>
+      <nav id="tabs" class="tabs">
+        <button data-tab="dashboard" class="tab-btn active">Dashboard</button>
+        <button data-tab="rooms" class="tab-btn">Rooms &amp; Flights</button>
+        <button data-tab="donors" class="tab-btn">Donors &amp; Sponsors</button>
+        <button data-tab="tasks" class="tab-btn">Tasks</button>
+        <button data-tab="members" class="tab-btn owner-only hidden">People &amp; Access</button>
+      </nav>
+      <div class="who"><span id="who"></span> <button id="signout" class="btn link small">Sign out</button></div>
+    </header>
+    <main>
+      <section id="tab-dashboard" class="tab-panel"></section>
+      <section id="tab-rooms" class="tab-panel hidden"></section>
+      <section id="tab-donors" class="tab-panel hidden"></section>
+      <section id="tab-tasks" class="tab-panel hidden"></section>
+      <section id="tab-members" class="tab-panel hidden"></section>
+    </main>
+  </div>
+
+  <div id="modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <button class="modal-close" aria-label="Close">×</button>
+      <div id="modal-body"></div>
+    </div>
+  </div>
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
