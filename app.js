@@ -496,6 +496,9 @@ function renderTasks() {
   };
 
   $('#tab-tasks').innerHTML =
+    (editable ? '<div class="section-title dump-title">Dump your notes</div>' +
+      '<div class="dump"><textarea id="t-dump" placeholder="Paste or type anything: meeting notes, a to-do list, loose thoughts. Each line becomes a task. Dates (by 5 Dec, Friday, next week), names (@Manoj, Manoj to…), urgent/ASAP and later/hold/maybe are picked up. You can check everything before it is added.">' + esc(taskDump) + '</textarea>' +
+      '<div class="dump-actions"><button class="btn primary" id="t-sort">Sort into tasks</button><span class="muted small" id="t-dump-msg"></span></div></div>' : '') +
     '<div class="toolbar">' +
       (editable ? '<button class="btn primary" id="t-add">Add task</button><button class="btn" id="t-import">Import from a sheet</button>' : '') +
       '<input id="t-q" placeholder="Search tasks…" value="' + esc(taskFilter.q) + '" style="width:220px">' +
@@ -524,7 +527,16 @@ function renderTasks() {
   $('#f-week').onclick = () => { taskFocus = { mode: 'week', date: today }; rerender(); };
   $('#f-mode').onchange = (e) => { taskFocus.mode = e.target.value; rerender(); };
   $('#f-date').onchange = (e) => { if (e.target.value) { taskFocus.date = e.target.value; rerender(); } };
-  if (editable) { $('#t-add').onclick = () => editTask(null); $('#t-import').onclick = importTasks; }
+  if (editable) {
+    $('#t-add').onclick = () => editTask(null);
+    $('#t-import').onclick = importTasks;
+    $('#t-dump').addEventListener('input', (e) => { taskDump = e.target.value; });
+    $('#t-sort').onclick = () => {
+      const items = sortNotes(taskDump);
+      if (!items.length) { $('#t-dump-msg').textContent = 'Type or paste some notes first.'; return; }
+      reviewSorted(items);
+    };
+  }
   $$('#tab-tasks [data-task]').forEach((el) => el.addEventListener('click', () => editTask(TASKS.find((t) => t.id === el.dataset.task))));
 
   if (editable) {
@@ -577,6 +589,120 @@ function editTask(t) {
   if (del) del.onclick = () => {
     if (!confirm('Delete this task?')) return;
     api('deleteTask', { id: t.id }).then((all) => { TASKS = all; closeModal(); renderTasks(); toast('Deleted'); });
+  };
+}
+
+/* ------------------------------------------- notes dump → tasks ---- */
+// Rule-based (no AI service needed): one task per line or bullet; short
+// heading lines ("Venue:") become the category for the lines under them.
+let taskDump = '';
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+const NOT_NAMES = /^(need|needs|want|have|has|try|how|what|why|when|who|remember|plan|going|also|remind|note|nothing|time|we|i|you|they|need|ask|tell|call|email|send|get|make|check|talk|invite|book|follow|reach|write|draft|share|set|fix|find|confirm|decide|add|build|keep|start|look|go|be|due|by|and|or|the|a|an|this|that|it)$/i;
+
+function sortNotes(text) {
+  const today = parseIso(todayIso());
+  let lines = String(text || '').split(/\r?\n/);
+  // A single pasted paragraph: split it into sentences.
+  if (lines.filter((l) => l.trim()).length === 1) lines = lines.join(' ').split(/(?<=[.!?])\s+(?=[A-Z@])/);
+  let category = '';
+  const out = [];
+  const BULLET = /^\s*(?:[-*•·▪◦‣>]+|\d+[.)]|\[[ xX]?\]|☐|☑|✓|✔)\s*/;
+  lines.forEach((raw, idx) => {
+    let line = raw.trim();
+    if (!line) return;
+    const next = lines.slice(idx + 1).find((l) => l.trim()) || '';
+    const heading = line.match(/^#+\s*(.+)$/) || (line.length <= 40 && line.match(/^([^.!?]{2,38}):$/)) ||
+      (line.length <= 30 && /[A-Z]/.test(line) && line === line.toUpperCase() && !/\d{2}/.test(line) && [line]) ||
+      // a short line with no punctuation sitting on top of a bulleted list
+      (!BULLET.test(line) && BULLET.test(next) && line.split(/\s+/).length <= 3 && !/[.!?,;]$/.test(line) && [line]);
+    if (heading) { category = cap(heading[1] || heading[0]).replace(/:$/, ''); return; }
+
+    let status = 'To do';
+    if (/^\s*(\[x\]|✓|✔|☑)/i.test(line) || /\((done|completed)\)\s*$/i.test(line)) status = 'Done';
+    line = line.replace(/^\s*(?:[-*•·▪◦‣>]+|\d+[.)]|[a-z][.)]|\[[ xX]?\]|☐|☑|✓|✔)\s*/, '').replace(/\((done|completed)\)\s*$/i, '').trim();
+    if (!line) return;
+
+    let assignee = '';
+    let m = line.match(/@([A-Z][\w.'-]*(?:\s[A-Z][\w.'-]*)?)/);
+    if (m) { assignee = m[1]; line = (line.endsWith(m[0]) ? line.replace(m[0], '') : line.replace(m[0], m[1])).replace(/[\s,;–-]+$/, '').trim(); }
+    m = !assignee && line.match(/\b(?:owner|assigned to|assignee|who)\s*[:\-]\s*([A-Z][\w.'-]*(?:\s[A-Z][\w.'-]*)?)\)?/i);
+    if (m) { assignee = m[1]; line = line.replace(m[0], '').replace(/[\s(,;–-]+$/, '').replace(/^[\s,;:–-]+/, '').trim(); }
+    m = !assignee && line.match(/^([A-Z][a-z][\w'-]*)(?:\s+(?:&|and)\s+([A-Z][a-z][\w'-]*))?\s+(?:to|will|should|must)\s+\w/);
+    if (m && !NOT_NAMES.test(m[1])) assignee = m[2] ? m[1] + ' & ' + m[2] : m[1];
+
+    const low = line.toLowerCase();
+    let priority = 'Medium';
+    if (/\b(urgent|asap|critical|top priority|high priority|immediately|important)\b|!!/.test(low)) priority = 'High';
+    else if (/\b(low priority|nice to have|if time|whenever|no rush)\b/.test(low)) priority = 'Low';
+    if (status !== 'Done' && /\b(later|on hold|hold for now|park(ed)?|someday|maybe|consider|explore|think about|revisit|idea|option|tbd|tbc|eventually|future)\b|\?\s*$/.test(low)) status = 'Marked for Later';
+
+    out.push({ title: (line.charAt(0).toUpperCase() + line.slice(1)).slice(0, 300), due: findDate(low, today), priority, status, assignee, category, keep: true });
+  });
+  return out;
+}
+
+function cap(s) { s = String(s).trim().toLowerCase(); return s.charAt(0).toUpperCase() + s.slice(1); }
+
+function findDate(low, today) {
+  const add = (n) => { const d = new Date(today); d.setDate(d.getDate() + n); return isoOf(d); };
+  const dow = today.getDay();
+  const nextDow = (i, skipWeek) => add(((i - dow + 7) % 7 || 7) + (skipWeek ? 7 : 0));
+  const ymd = (y, mo, d) => {
+    if (mo < 0 || mo > 11 || d < 1 || d > 31) return '';
+    if (y == null) { y = today.getFullYear(); if (new Date(y, mo, d) < new Date(today.getFullYear(), today.getMonth() - 1, 1)) y++; }
+    return isoOf(new Date(y < 100 ? 2000 + y : y, mo, d));
+  };
+  if (/\b(today|eod|end of (the )?day|tonight)\b/.test(low)) return add(0);
+  if (/\btomorrow\b/.test(low)) return add(1);
+  if (/\b(this week|end of (the )?week|eow|by friday)\b/.test(low) && !/next/.test(low)) return nextDow(5) > add(6) ? add(0) : (dow === 5 ? add(0) : nextDow(5));
+  if (/\bnext week\b/.test(low)) return isoOf(new Date(parseIso(nextDow(1)).getTime() + 4 * 86400000)); // Friday of next week
+  if (/\b(end of (the )?month|eom|month end)\b/.test(low)) return isoOf(new Date(today.getFullYear(), today.getMonth() + 1, 0));
+  let m = low.match(/\bin (\d+) (day|week)s?\b/);
+  if (m) return add(Number(m[1]) * (m[2] === 'week' ? 7 : 1));
+  m = low.match(/\b(\d{4})-(\d{1,2})-(\d{1,2})\b/);
+  if (m) return ymd(+m[1], m[2] - 1, +m[3]);
+  m = low.match(/\b(\d{1,2})[\/.](\d{1,2})(?:[\/.](\d{2,4}))?\b/); // dd/mm
+  if (m) return ymd(m[3] ? +m[3] : null, m[2] - 1, +m[1]);
+  m = low.match(/\b(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?([a-z]{3})[a-z]*\.?(?:,?\s+(\d{4}))?/);
+  if (m && MONTHS.indexOf(m[2]) >= 0) return ymd(m[3] ? +m[3] : null, MONTHS.indexOf(m[2]), +m[1]);
+  m = low.match(/\b([a-z]{3})[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b(?:,?\s+(\d{4}))?/);
+  if (m && MONTHS.indexOf(m[1]) >= 0) return ymd(m[3] ? +m[3] : null, MONTHS.indexOf(m[1]), +m[2]);
+  m = low.match(/\b(next )?(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/);
+  if (m) return nextDow(WEEKDAYS.indexOf(m[2]), !!m[1]);
+  return '';
+}
+
+function reviewSorted(items) {
+  const names = Array.from(new Set(TASKS.map((x) => x.assignee).concat(items.map((x) => x.assignee)).filter(Boolean))).sort();
+  const row = (t, i) => '<tr data-i="' + i + '">' +
+    '<td><input type="checkbox" class="s-keep" checked></td>' +
+    '<td><input class="s-title" value="' + esc(t.title) + '"></td>' +
+    '<td><select class="s-status">' + TASK_STATUSES.map((s) => '<option' + (s === t.status ? ' selected' : '') + '>' + s + '</option>').join('') + '</select></td>' +
+    '<td><input type="date" class="s-due" value="' + esc(t.due) + '"></td>' +
+    '<td><select class="s-priority">' + ['High', 'Medium', 'Low'].map((p) => '<option' + (p === t.priority ? ' selected' : '') + '>' + p + '</option>').join('') + '</select></td>' +
+    '<td><input class="s-assignee" list="s-names" value="' + esc(t.assignee) + '"></td>' +
+    '<td><input class="s-category" value="' + esc(t.category) + '"></td></tr>';
+  openModal('<h2>Check before adding</h2>' +
+    '<p class="muted">Found ' + items.length + ' task' + (items.length === 1 ? '' : 's') + '. Fix anything that was misread, untick what you don\'t want, then add.</p>' +
+    '<div class="sort-wrap"><table class="sort-table"><thead><tr><th></th><th>Task</th><th>Column</th><th>Due</th><th>Priority</th><th>Assignee</th><th>Category</th></tr></thead><tbody>' +
+    items.map(row).join('') + '</tbody></table></div>' +
+    '<datalist id="s-names">' + names.map((n) => '<option value="' + esc(n) + '">').join('') + '</datalist>' +
+    '<div class="form-actions"><button class="btn" id="s-cancel">Back</button><button class="btn primary" id="s-add">Add ' + items.length + ' tasks</button></div>');
+  const count = () => { const n = $$('.s-keep').filter((c) => c.checked).length; $('#s-add').textContent = 'Add ' + n + ' task' + (n === 1 ? '' : 's'); $('#s-add').disabled = !n; };
+  $$('.s-keep').forEach((c) => c.addEventListener('change', count));
+  $('#s-cancel').onclick = closeModal;
+  $('#s-add').onclick = () => {
+    const tasks = $$('.sort-table tbody tr').filter((tr) => tr.querySelector('.s-keep').checked).map((tr) => ({
+      title: tr.querySelector('.s-title').value.trim(), status: tr.querySelector('.s-status').value,
+      due: tr.querySelector('.s-due').value, priority: tr.querySelector('.s-priority').value,
+      assignee: tr.querySelector('.s-assignee').value.trim(), category: tr.querySelector('.s-category').value.trim(),
+    })).filter((t) => t.title);
+    if (!tasks.length) return;
+    $('#s-add').disabled = true;
+    api('addTasks', { tasks }).then((r) => {
+      TASKS = r.tasks; taskDump = ''; closeModal(); renderTasks(); toast('Added ' + r.added + ' task' + (r.added === 1 ? '' : 's'));
+    }).catch(() => { $('#s-add').disabled = false; });
   };
 }
 
