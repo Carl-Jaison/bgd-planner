@@ -217,6 +217,7 @@ function showTab(name) {
 const loaders = {
   dashboard: () => loadSnapshot(false),
   rooms: () => (SNAP ? renderRooms() : loadSnapshot(false)),
+  budget: () => loadBudget(), // budget.js
   donors: () => loadDonors(),
   tasks: () => loadTasks(),
   members: () => loadMembers(),
