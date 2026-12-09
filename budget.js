@@ -112,7 +112,8 @@ function renderBudget() {
       tile('Not costed yet', gaps, gaps ? 'c-red' : 'c-green', null, 'sub-headings with no figure') +
     '</div></div>' +
 
-    '<div class="card b-chat"><div class="section-title">Ask about the budget</div>' +
+    '<div class="card b-chat"><div class="b-chat-head"><div class="section-title">Ask about the budget</div>' +
+      (budgetChat.length ? '<button class="btn small" id="b-clear">Clear all</button>' : '') + '</div>' +
       '<div id="b-thread" class="b-thread">' + budgetChat.map(chatHtml).join('') + '</div>' +
       '<form id="b-ask" class="b-ask"><input id="b-q" placeholder="e.g. How much are business class flights? What\'s the cost per guest? What\'s not costed yet?" autocomplete="off"><button class="btn primary">Ask</button></form>' +
       '<div class="b-chips">' + ['Total budget', 'Flights by region', 'Who is flying business?', 'Cost per guest', 'What is not costed yet?', 'Biggest items'].map((c) => '<button class="chip" data-ask="' + esc(c) + '">' + esc(c) + '</button>').join('') + '</div>' +
@@ -138,7 +139,15 @@ function renderBudget() {
   $('#b-reload').onclick = loadBudget;
   $('#b-ask').onsubmit = (e) => { e.preventDefault(); askBudget($('#b-q').value); };
   $$('#tab-budget [data-ask]').forEach((b) => b.onclick = () => askBudget(b.dataset.ask));
-  const th = $('#b-thread'); th.scrollTop = th.scrollHeight;
+  const th = $('#b-thread');
+  $$('#tab-budget [data-delq]').forEach((b) => b.onclick = () => {
+    const top = th.scrollTop;
+    budgetChat.splice(+b.dataset.delq, 1);
+    renderBudget();
+    const t2 = $('#b-thread'); if (t2) t2.scrollTop = top;
+  });
+  if ($('#b-clear')) $('#b-clear').onclick = () => { budgetChat.length = 0; renderBudget(); };
+  th.scrollTop = th.scrollHeight;
 }
 
 function pctOf(v, t) { return t && v ? Math.round((v / t) * 100) + '%' : ''; }
@@ -227,8 +236,9 @@ function editFares() {
 
 /* ------------------------------------------- question box (rules) -- */
 
-function chatHtml(m) {
-  return '<div class="b-msg q">' + esc(m.q) + '</div><div class="b-msg a">' + m.a + '</div>';
+function chatHtml(m, i) {
+  return '<div class="b-pair"><div class="b-q-row"><button class="b-del" data-delq="' + i + '" title="Delete this question" aria-label="Delete this question">×</button>' +
+    '<div class="b-msg q">' + esc(m.q) + '</div></div><div class="b-msg a">' + m.a + '</div></div>';
 }
 
 function askBudget(q) {
