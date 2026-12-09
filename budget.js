@@ -121,7 +121,7 @@ function renderBudget() {
       (budgetChat.length ? '<button class="btn small" id="b-clear">Clear all</button>' : '') + '</div>' +
       '<div id="b-thread" class="b-thread">' + budgetChat.map(chatHtml).join('') + '</div>' +
       '<form id="b-ask" class="b-ask"><input id="b-q" placeholder="e.g. How much are business class flights? What\'s the cost per guest? What\'s not costed yet?" autocomplete="off"><button class="btn primary">Ask</button></form>' +
-      '<div class="b-chips">' + ['Total budget', 'Flights by region', 'Who is flying business?', 'Cost per guest', 'What is not costed yet?', 'Biggest items'].map((c) => '<button class="chip" data-ask="' + esc(c) + '">' + esc(c) + '</button>').join('') + '</div>' +
+      '<div class="b-chips">' + ['Total budget', 'Hotel', 'Shobiz', 'Flights by region', 'Who is flying business?', 'Cost per guest', 'What is not costed yet?', 'Biggest items'].map((c) => '<button class="chip" data-ask="' + esc(c) + '">' + esc(c) + '</button>').join('') + '</div>' +
     '</div>' +
 
     '<div class="card"><div class="b-tools">' +
@@ -260,97 +260,217 @@ function askBudget(q) {
   const i = $('#b-q'); if (i) i.focus();
 }
 
+/* How a question is answered, in order:
+ *   1. Questions about something other than costs (greetings, payments, sponsorship).
+ *   2. Fixed questions: not costed yet, per guest/day, biggest items, contingency, GST, fare assumptions.
+ *   3. Named items: words like "LED", "ballroom", "cocktail" are looked up in line names.
+ *   4. Flights: class, region, who is flying, how many.
+ *   5. A vendor (Taj, Shobiz) or a whole section (hotel, food, travel…).
+ *   6. The overall total.
+ * Each answer starts by saying what it matched, so a wrong match is easy to spot. */
+
 const REGION_WORDS = [
-  ['North America', /\b(us|usa|america|american|united states|canada|north america)\b/],
-  ['Europe & UK', /\b(europe|european|uk|britain|london|france|germany|eu)\b/],
-  ['India (domestic)', /\b(domestic|india|indian|delhi|mumbai)\b/],
+  ['North America', /\b(usa|u s a?|america|american|united states|canada|canadian|north america)\b|\b(from|in|the) us\b/],
+  ['Europe & UK', /\b(europe|european|uk|britain|british|london|france|germany|eu)\b/],
+  ['India (domestic)', /\b(domestic|within india|from india|in india|indian cities|delhi|mumbai|kolkata|chennai|hyderabad)\b/],
   ['Australia & NZ', /\b(australia|nz|new zealand)\b/],
   ['East Asia', /\b(east asia|japan|korea|taiwan|china|hong kong)\b/],
   ['Southeast Asia', /\b(south ?east asia|singapore|asean|thailand)\b/],
   ['South Asia', /\b(south asia|sri lanka|nepal|bangladesh)\b/],
   ['Middle East', /\b(middle east|gulf|dubai|uae)\b/],
   ['Africa', /\bafrica\b/],
-  ['Location unknown', /\b(unknown|unclear|verify)\b/],
+  ['Location unknown', /\b(unknown location|location unknown|no location)\b/],
 ];
-const TOPIC_WORDS = [
-  [/\b(hotel|room|rooms|stay|accommodation|taj|lodging)\b/, (l) => l.section === 'Accommodation'],
-  [/\b(flight|flights|airfare|air ?fare|fares?|tickets?|fly|flying|travel)\b/, (l) => l.section === 'Travel'],
-  [/\b(food|meals?|lunch|dinner|catering|f&b|coffee|reception|beverage)\b/, (l) => /food|meal|reception|dinner/i.test(l.section + ' ' + l.sub + ' ' + l.item)],
-  [/\b(venue|hall|halls|meeting rooms?)\b/, (l) => /venue|hall/i.test(l.section + ' ' + l.sub + ' ' + l.item)],
-  [/\b(event management|agency|production|av|audio|stage|branding|signage|video|photo|streaming|manpower)\b/, (l) => l.section === 'Event management & production'],
-  [/\b(gifts?|kits?|printing|stationery|interpretation)\b/, (l) => l.section === 'Programme & guest experience'],
-  [/\b(design|website|media|pr|communications?|outreach)\b/, (l) => l.section === 'Communications & outreach'],
-  [/\b(staff|volunteers?|insurance|permits?|admin)\b/, (l) => l.section === 'Staff & administration'],
-  [/\b(visa|visas|protocol|transfers?|cars?|transport|airport)\b/, (l) => /visa|transfer|transport/i.test(l.sub + ' ' + l.item)],
+
+// Whole sections or groups of sub-headings. Checked in this order.
+const BUDGET_TOPICS = [
+  { name: 'Venue & meeting rooms', re: /\b(venue|halls?|meeting rooms?|breakout|break-out|ballrooms? hire)\b/, test: (l) => l.sub === 'Hall & meeting rooms' },
+  { name: 'Food & drink', re: /\b(food|meals?|lunch|dinners?|breakfast|catering|f&b|f b|coffee|tea|reception|beverages?|drinks?|liquor)\b/, test: (l) => l.sub === 'Meals & coffee breaks' || l.sub === 'Receptions & dinners' },
+  { name: 'Accommodation', re: /\b(hotels?|rooms?|room nights?|stay|accommodation|lodging|nights?)\b/, test: (l) => l.section === 'Accommodation' },
+  { name: 'Airport transfers & local transport', re: /\b(transfers?|cars?|cabs?|taxis?|pick ?ups?|local transport)\b/, test: (l) => l.sub === 'Airport transfers & local transport' },
+  { name: 'Travel', re: /\btravel\b/, test: (l) => l.section === 'Travel' },
+  { name: 'Event management & production', re: /\b(event management|production)\b/, test: (l) => l.section === 'Event management & production' },
+  { name: 'Programme & guest experience', re: /\b(programme|program|guest experience)\b/, test: (l) => l.section === 'Programme & guest experience' },
+  { name: 'Communications & outreach', re: /\b(communications?|outreach|media|pr|website|digital)\b/, test: (l) => l.section === 'Communications & outreach' },
+  { name: 'Staff & administration', re: /\b(admin|administration|insurance|permits?)\b/, test: (l) => l.section === 'Staff & administration' },
 ];
+const BUDGET_VENDORS = [
+  { name: 'Shobiz (event management agency)', re: /\b(shobiz|agency|event (management )?(company|firm|agency|vendor)|event manager)\b/, test: (l) => /shobiz/i.test(l.basis + ' ' + l.item) },
+  { name: 'Taj Bangalore', re: /\btaj\b/, test: (l) => /\btaj\b/i.test(l.basis + ' ' + l.item) },
+];
+
+// Words that carry no meaning for finding a line.
+const Q_STOP = new Set(('a about all am an and any are as at be been budget budgeted by can could cost costs costing current currently did do does doing ' +
+  'estimate estimated event expense expenses for from get give going has have how i if in into is it item items its just line lines me ' +
+  'much my need needed of on or our out over overall paying pay price priced please show spend spending spent so tell than that the their them ' +
+  'there these they this those to total us want was we were what whats which who will with would you your amount charge charges charging ' +
+  'rs inr rupees lakh lakhs crore crores many number fee fees').split(' '));
+// Words handled by the flight and topic rules, so they don't count as naming an item.
+const Q_GENERIC = new Set(('flight flights fare fares airfare airfares fly flying ticket tickets business premium economy class ' +
+  'hotel hotels room rooms night nights stay accommodation food meal meals lunch dinner dinners breakfast catering coffee tea drink drinks beverage ' +
+  'venue hall halls meeting breakout travel transfer transfers car cars cab taxi transport guest guests people person delegate delegates ' +
+  'taj shobiz agency management company production programme program section sub heading').split(' '));
+
+function stemWord(w) {
+  w = w.replace(/'s$/, '');
+  if (w.length > 4 && /ies$/.test(w)) return w.slice(0, -3) + 'y';
+  if (w.length > 3 && /s$/.test(w) && !/ss$/.test(w)) return w.slice(0, -1);
+  return w;
+}
+function qWords(text) {
+  return String(text || '').toLowerCase().replace(/[^a-z0-9&]+/g, ' ').split(' ').filter(Boolean).map(stemWord);
+}
+// Does a query word match a word in the text? "photo" matches "photography".
+function wordHit(t, words) {
+  return words.some((w) => w === t || (t.length >= 4 && w.startsWith(t)));
+}
 
 function answerBudget(q) {
-  const low = ' ' + q.toLowerCase().replace(/[^\w&\s?'-]/g, ' ') + ' ';
+  const raw = String(q || '').trim();
+  const low = ' ' + raw.toLowerCase().replace(/[’`]/g, "'").replace(/[^a-z0-9&'\s.-]/g, ' ').replace(/\./g, ' ') + ' ';
   const M = budgetModel();
+  const S = budgetScenario || 'confirmed';
+  const G = BUDGET.guests;
   const both = (c, e) => '<strong>' + rupees(c) + '</strong> for confirmed guests' + (e !== c ? ', and up to <strong>' + rupees(e) + '</strong> if everyone invited comes' : '');
-  const flights = BUDGET.flights;
-  const region = (REGION_WORDS.find((r) => r[1].test(low)) || [])[0];
-  const cls = /business/.test(low) ? 'Business' : /premium|economy/.test(low) ? 'Premium Economy' : '';
-  const pick = (scen) => flights.filter((p) => (scen === 'expected' || p.confirmed) && (!region || p.region === region) && (!cls || p.cls === cls));
-  const fsum = (arr) => arr.reduce((a, p) => a + p.fare, 0);
-  const desc = (cls ? cls + ' ' : '') + 'flights' + (region ? ' from ' + region : '');
+  const matched = (what) => '<span class="muted small">Matched: ' + esc(what) + '</span><br>';
+  const lineTxt = (l) => {
+    const q2 = l.kind === 'flight' ? (S === 'confirmed' ? l.nConf : l.nExp) : l.qty;
+    const calc = q2 !== '' && q2 != null && l.rate !== '' && l.rate != null ? ' (' + inr.format(q2) + ' ' + esc(l.unit || '') + ' × ' + rupees(l.rate) + (l.gst ? ' + ' + esc(l.gst) + '% GST' : '') + ')' : (l.gst ? ' (incl. ' + esc(l.gst) + '% GST)' : '');
+    return esc(l.item) + ': ' + rupees(l[S]) + calc;
+  };
+  const listLines = (ls, max) => '<ul>' + ls.slice(0, max || 12).map((l) => '<li>' + lineTxt(l) + '</li>').join('') + (ls.length > (max || 12) ? '<li>…and ' + (ls.length - (max || 12)) + ' more</li>' : '') + '</ul>';
+  const sumOf = (ls, s) => ls.reduce((a, l) => a + (l[s] || 0), 0);
+  const costed = M.lines.filter((l) => l.confirmed || l.expected);
 
-  if (/\b(help|what can i ask|examples?)\b/.test(low)) {
-    return 'You can ask about totals, any section (flights, hotel, event management, food…), business vs premium economy, flights by region, who is flying, cost per guest, the biggest items, what is not costed yet, GST, contingency or the fare assumptions.';
+  // 1. Not about costs.
+  if (/^\s*(hi|hello|hey|thanks|thank you|ok|okay)\b/.test(low) || /\b(help|what can i ask|examples?)\b/.test(low)) {
+    return 'Ask about any cost in the budget, for example: "total budget", "hotel", "food", "LED walls", "photography", "Shobiz", "business class flights", "who is flying from Europe", "cost per guest", "biggest items", "what is not costed yet", "total without GST".';
   }
-  if (/\b(not costed|missing|gaps?|pending|to be added|not yet|blank|empty|outstanding)\b/.test(low)) {
+  if (/\b(paid|payments?|instal+ments?|tranches?|deposit|advance|invoices?|due date|when (is|are|do|does) .* (due|pay))\b/.test(low)) {
+    return 'Payments aren\'t tracked in the budget yet; it only holds costs. A payments tracker for vendor instalments and sponsorship is planned. Line notes (click ▸) say which contract or quote each figure comes from.';
+  }
+  if (/\b(sponsors?|sponsorship|donors?|donations?|funding|funds raised|raised|income|revenue)\b/.test(low)) {
+    return 'The budget only covers costs. Sponsorship and donor money is on the <strong>Donors &amp; Sponsors</strong> tab.';
+  }
+
+  // 2. Fixed questions.
+  if (/\b(not costed|uncosted|no figure|missing|gaps?|not yet costed|still to (be )?cost|left to cost|what's left|blank)\b/.test(low)) {
     const gaps = [];
     M.sections.forEach((s) => s.subs.forEach((sb) => { if (sb.empty) gaps.push(s.name + ' › ' + sb.name); }));
-    return gaps.length ? gaps.length + ' sub-headings have no figure yet:<ul>' + gaps.map((g) => '<li>' + esc(g) + '</li>').join('') + '</ul>' : 'Every sub-heading has a figure.';
+    return matched('sub-headings with no figure') + (gaps.length ? gaps.length + ' sub-headings have no figure yet:<ul>' + gaps.map((g) => '<li>' + esc(g) + '</li>').join('') + '</ul>' : 'Every sub-heading has a figure.');
   }
-  if (/\b(per (person|head|guest|participant|delegate|attendee|pax)|each guest|cost per)\b/.test(low)) {
-    const g = BUDGET.guests;
-    return 'Total budget per guest: <strong>' + rupees(M.total.confirmed / Math.max(1, g.confirmed)) + '</strong> across ' + g.confirmed + ' confirmed guests, or <strong>' + rupees(M.total.expected / Math.max(1, g.expected)) + '</strong> across ' + g.expected + ' if everyone invited comes. (Staff and walk-in attendees are not counted.)';
+  if (/\bper (person|head|guest|participant|delegate|attendee|pax|capita)\b|\beach (guest|person)\b/.test(low)) {
+    return matched('total ÷ guests') + 'Total budget per guest: <strong>' + rupees(M.total.confirmed / Math.max(1, G.confirmed)) + '</strong> across ' + G.confirmed + ' confirmed guests, or <strong>' + rupees(M.total.expected / Math.max(1, G.expected)) + '</strong> across ' + G.expected + ' if everyone invited so far comes. Staff and other attendees are not counted.';
   }
-  if (/\b(biggest|largest|top|most expensive|highest|main costs?|major)\b/.test(low)) {
-    const top = M.lines.filter((l) => l.confirmed || l.expected).sort((a, b) => b.expected - a.expected).slice(0, 6);
-    return top.length ? 'Largest items:<ol>' + top.map((l) => '<li>' + esc(l.section + ' › ' + l.item) + ': ' + both(l.confirmed, l.expected) + '</li>').join('') + '</ol>' : 'No costed items yet.';
+  if (/\bper day\b|\ba day\b|\bdaily\b/.test(low)) {
+    return matched('total ÷ 3 event days (15–17 March)') + 'About <strong>' + rupees(M.total.confirmed / 3) + '</strong> per day for confirmed guests (' + rupees(M.total.expected / 3) + ' if everyone invited comes).';
   }
-  if (/\bcontingency\b/.test(low)) return 'Contingency is ' + M.pct + '% of the subtotal: ' + both(M.cont.confirmed, M.cont.expected) + '.';
-  if (/\b(gst|tax)\b/.test(low)) {
+  if (/\b(biggest|largest|top|most expensive|highest|costliest|major)\b/.test(low)) {
+    const top = costed.slice().sort((a, b) => b[S] - a[S]).slice(0, 8);
+    return matched('largest lines (' + SCEN_LABEL[S].toLowerCase() + ')') + (top.length ? '<ol>' + top.map((l) => '<li>' + esc(l.section) + ' › ' + lineTxt(l) + '</li>').join('') + '</ol>' : 'No costed items yet.');
+  }
+  if (/\bcontingency\b/.test(low)) return matched('contingency') + 'Contingency is ' + M.pct + '% of the subtotal: ' + both(M.cont.confirmed, M.cont.expected) + '.';
+  if (/\b(gst|tax|taxes)\b/.test(low)) {
     const g = (s) => M.lines.filter((l) => l.kind === 'manual' && l.gst).reduce((a, l) => a + (l[s] - Math.round(l[s] / (1 + l.gst / 100))), 0);
-    return 'GST included in typed-in lines: ' + both(g('confirmed'), g('expected')) + '. Flight fares are taken as all-in.';
-  }
-  if (/\b(assumptions?|fare table|rates? used|how (are|is|were) .*(calculated|worked out))\b/.test(low)) {
-    return 'Return fares used (Business / Premium Economy):<ul>' + BUDGET.fares.map((f) => '<li>' + esc(f.region) + ': ' + rupees(f.business) + ' / ' + rupees(f.premium) + '</li>').join('') + '</ul>Change them under "Fare assumptions".';
-  }
-  if (/\b(who|which guests|names|list)\b/.test(low) && (cls || region || /\b(fly|flying|flights?|travel)\b/.test(low))) {
-    const c = pick('confirmed'), e = pick('expected').filter((p) => !p.confirmed);
-    const li = (arr) => arr.map((p) => esc(p.name) + ' (' + esc(p.location || 'location unknown') + ')').join('; ');
-    return (c.length ? 'Confirmed, ' + desc + ' (' + c.length + '): ' + li(c) + '.' : 'No confirmed guests match ' + desc + '.') +
-      (e.length ? '<br><br>Still to reply (' + e.length + '): ' + li(e) + '.' : '');
-  }
-  if (/\b(how many|number of|count)\b/.test(low) && (cls || region || /\b(flights?|guests?|people|fly)\b/.test(low))) {
-    return pick('confirmed').length + ' confirmed guests need ' + desc + ' (' + pick('expected').length + ' if everyone invited comes).';
-  }
-  if (cls || region || /\b(by region|regions?|where from)\b/.test(low)) {
-    if (/\b(by region|regions?|where from)\b/.test(low) && !region) {
-      const regs = {};
-      flights.forEach((p) => { const r = regs[p.region] = regs[p.region] || { c: 0, e: 0, nc: 0, ne: 0 }; r.e += p.fare; r.ne++; if (p.confirmed) { r.c += p.fare; r.nc++; } });
-      return 'Flights by region:<ul>' + Object.entries(regs).sort((a, b) => b[1].e - a[1].e).map(([r, v]) => '<li>' + esc(r) + ': ' + v.nc + ' confirmed, ' + rupees(v.c) + ' (up to ' + v.ne + ' guests, ' + rupees(v.e) + ')</li>').join('') + '</ul>';
+    if (/\b(without|excluding|excl|before|ex|pre|minus|less)\b/.test(low)) {
+      return matched('total without GST') + 'Total without GST: ' + both(M.total.confirmed - g('confirmed'), M.total.expected - g('expected')) + ' (contingency included). GST in the typed-in lines is ' + rupees(g(S)) + '; flight fares are taken as all-in.';
     }
-    return desc.charAt(0).toUpperCase() + desc.slice(1) + ': ' + pick('confirmed').length + ' guests, ' + both(fsum(pick('confirmed')), fsum(pick('expected'))) + ' (' + pick('expected').length + ' guests).';
+    return matched('GST') + 'GST in the typed-in lines: ' + both(g('confirmed'), g('expected')) + '. Flight fares are taken as all-in.';
   }
-  // A section or topic named in the question.
-  const topic = TOPIC_WORDS.find((t) => t[0].test(low));
-  if (topic) {
-    const ls = M.lines.filter(topic[1]);
-    const c = ls.reduce((a, l) => a + (l.confirmed || 0), 0), e = ls.reduce((a, l) => a + (l.expected || 0), 0);
-    if (!c && !e) return 'Nothing has been costed for that yet.' + (/hotel|room|taj|accommodation/.test(low) ? ' The Taj contract still needs to be added.' : /agency|event management|production/.test(low) ? ' The event management estimate still needs to be added.' : '');
-    return both(c, e) + '.<ul>' + ls.filter((l) => l.confirmed || l.expected).map((l) => '<li>' + esc(l.sub + ' › ' + l.item) + ': ' + rupees(l[budgetScenario]) + '</li>').join('') + '</ul>';
+  if (/\b(assumptions?|fare table|rates? used|how (are|is|were|was) .*(calculated|worked out|estimated))\b/.test(low)) {
+    return matched('fare assumptions') + 'Flights are worked out from the invitee sheets: Business for guests offered it, Premium Economy for everyone else, at a return fare for the region they are based in:<ul>' + BUDGET.fares.map((f) => '<li>' + esc(f.region) + ': ' + rupees(f.business) + ' / ' + rupees(f.premium) + '</li>').join('') + '</ul>Change them under "Fare assumptions".';
   }
-  if (/\b(total|overall|whole|entire|grand|budget|how much|cost)\b/.test(low)) {
-    return 'Total budget: ' + both(M.total.confirmed, M.total.expected) + ', including ' + M.pct + '% contingency.<ul>' +
-      M.sections.filter((s) => s.confirmed || s.expected).map((s) => '<li>' + esc(s.name) + ': ' + rupees(s[budgetScenario]) + '</li>').join('') + '</ul>';
+  if (/\bhow many (people|guests|attendees|participants|delegates|speakers)\b/.test(low) && !/\b(flights?|fly|flying|business|premium|economy|tickets?)\b/.test(low)) {
+    return matched('guest counts') + '<strong>' + G.confirmed + '</strong> guests have confirmed and <strong>' + G.expected + '</strong> have been invited and not declined. The event is planned for 300–350 people in all.';
   }
-  // Last resort: match words against item names.
-  const words = low.split(/\s+/).filter((w) => w.length > 3);
-  const hits = M.lines.filter((l) => words.some((w) => (l.item + ' ' + l.sub + ' ' + (l.basis || '')).toLowerCase().includes(w)));
-  if (hits.length) return hits.map((l) => esc(l.section + ' › ' + l.item) + ': ' + both(l.confirmed, l.expected)).join('<br>');
-  return 'I couldn\'t match that to the budget. Try asking about a section (flights, hotel, event management), "cost per guest", "biggest items" or "what is not costed yet".';
+
+  // 3. Named items: words that aren't generic, looked up in line and sub-heading names.
+  const rawWords = low.replace(/[^a-z0-9&]+/g, ' ').split(' ').filter((w) => w.length > 1 && !Q_STOP.has(w) && !/^\d+$/.test(w));
+  const tokens = rawWords.map(stemWord);
+  const specific = tokens.filter((t) => !Q_GENERIC.has(t));
+  const said = rawWords.filter((w) => !Q_GENERIC.has(stemWord(w))).join(' ');
+  if (specific.length) {
+    const scored = M.lines.filter((l) => l.kind === 'manual').map((l) => {
+      // A word in the item name counts double; words that only name the topic break ties.
+      const iw = qWords(l.item), sw = qWords(l.sub);
+      const n = specific.reduce((a, t) => a + (wordHit(t, iw) ? 2 : wordHit(t, sw) ? 1 : 0), 0);
+      return { l: l, n: n ? n + tokens.filter((t) => Q_GENERIC.has(t) && wordHit(t, iw)).length / 10 : 0 };
+    }).filter((x) => x.n > 0).sort((a, b) => b.n - a.n || b.l[S] - a.l[S]);
+    const emptySubs = [];
+    M.sections.forEach((s) => s.subs.forEach((sb) => { if (sb.empty && specific.some((t) => wordHit(t, qWords(sb.name)))) emptySubs.push(s.name + ' › ' + sb.name); }));
+    if (scored.length) {
+      const best = scored[0].n;
+      const main = scored.filter((x) => x.n === best).map((x) => x.l);
+      const also = scored.filter((x) => x.n < best).map((x) => x.l);
+      return matched('lines mentioning “' + said + '”') +
+        (main.length > 1 ? main.length + ' lines, together ' : '') + both(sumOf(main, 'confirmed'), sumOf(main, 'expected')) + listLines(main) +
+        (also.length ? 'Also related:' + listLines(also, 6) : '') +
+        (emptySubs.length ? 'Not costed yet: ' + emptySubs.map(esc).join(', ') + '.' : '');
+    }
+    if (emptySubs.length) return matched('sub-heading') + esc(emptySubs.join(', ')) + (emptySubs.length > 1 ? ' have' : ' has') + ' no figure yet.' + notesMention(M, specific);
+    const inNotes = notesMention(M, specific);
+    if (inNotes) return matched('line notes mentioning “' + said + '”') + 'No line is named that, but it is mentioned in these notes:' + inNotes;
+  }
+
+  // 4. Flights.
+  const regionHit = REGION_WORDS.find((r) => r[1].test(low));
+  const region = regionHit ? regionHit[0] : '';
+  const wantsB = /\bbusiness\b/.test(low), wantsP = /\b(premium|economy)\b/.test(low);
+  const cls = wantsB && !wantsP ? 'Business' : wantsP && !wantsB ? 'Premium Economy' : '';
+  const flightQ = wantsB || wantsP || !!region || /\b(flights?|airfares?|fares?|fly|flying|flown|air tickets?|tickets?|airlines?)\b/.test(low);
+  if (flightQ) {
+    const flights = BUDGET.flights;
+    const pick = (scen, c) => flights.filter((p) => (scen === 'expected' || p.confirmed) && (!region || p.region === region) && (!(c || cls) || p.cls === (c || cls)));
+    const fsum = (arr) => arr.reduce((a, p) => a + p.fare, 0);
+    const desc = (c) => ((c || cls) ? (c || cls) + ' ' : '') + 'flights' + (region ? ' from ' + region : '');
+    if (/\b(who|which guests|names?|list)\b/.test(low)) {
+      const c = pick('confirmed'), e = pick('expected').filter((p) => !p.confirmed);
+      const li = (arr) => arr.map((p) => esc(p.name) + ' (' + esc(p.location || 'location unknown') + (cls ? '' : ', ' + p.cls) + ')').join('; ');
+      return matched(desc()) + (c.length ? 'Confirmed (' + c.length + '): ' + li(c) + '.' : 'No confirmed guests match.') + (e.length ? '<br><br>Still to reply (' + e.length + '): ' + li(e) + '.' : '');
+    }
+    if (/\b(how many|number of|count)\b/.test(low)) {
+      return matched(desc()) + '<strong>' + pick('confirmed').length + '</strong> confirmed guests need ' + desc() + ' (' + pick('expected').length + ' if everyone invited comes).';
+    }
+    if (/\b(by region|regions?|where from|breakdown|split)\b/.test(low) && !region) {
+      const regs = {};
+      flights.filter((p) => !cls || p.cls === cls).forEach((p) => { const r = regs[p.region] = regs[p.region] || { c: 0, e: 0, nc: 0, ne: 0 }; r.e += p.fare; r.ne++; if (p.confirmed) { r.c += p.fare; r.nc++; } });
+      return matched(desc() + ' by region') + '<ul>' + Object.entries(regs).sort((a, b) => b[1].e - a[1].e).map(([r, v]) => '<li>' + esc(r) + ': ' + v.nc + ' confirmed, ' + rupees(v.c) + ' (up to ' + v.ne + ' guests, ' + rupees(v.e) + ')</li>').join('') + '</ul>';
+    }
+    if (wantsB && wantsP) {
+      return matched('Business vs Premium Economy' + (region ? ' from ' + region : '')) + '<ul>' + ['Business', 'Premium Economy'].map((c) => '<li>' + c + ': ' + pick('confirmed', c).length + ' confirmed guests, ' + both(fsum(pick('confirmed', c)), fsum(pick('expected', c))) + ' (' + pick('expected', c).length + ' guests)</li>').join('') + '</ul>';
+    }
+    return matched(desc()) + pick('confirmed').length + ' confirmed guests: ' + both(fsum(pick('confirmed')), fsum(pick('expected'))) + ' (' + pick('expected').length + ' guests).' + (cls || region ? '' : ' Fares are return tickets; see "Fare assumptions".');
+  }
+
+  // 5. A vendor or a section.
+  // "Taj rooms" means the Taj lines in Accommodation; "event management agency" means all of Shobiz.
+  const vendor = BUDGET_VENDORS.find((t) => t.re.test(low));
+  const topic = BUDGET_TOPICS.find((t) => t.re.test(low));
+  const group = vendor && topic && topic.name !== 'Event management & production'
+    ? { name: vendor.name + ' — ' + topic.name, test: (l) => vendor.test(l) && topic.test(l) }
+    : vendor || topic;
+  if (group) {
+    const ls = costed.filter(group.test);
+    if (!ls.length) return matched(group.name) + 'Nothing has been costed for that yet.';
+    return matched(group.name) + both(sumOf(ls, 'confirmed'), sumOf(ls, 'expected')) + listLines(ls.slice().sort((a, b) => b[S] - a[S]));
+  }
+
+  // 6. The overall total, with a yes/no if the question names an amount.
+  const amtQ = low.match(/(\d+(?:\.\d+)?)\s*(crores?|cr|lakhs?|lacs?|l)\b/);
+  if (amtQ) {
+    const limit = parseFloat(amtQ[1]) * (/^c/.test(amtQ[2]) ? 1e7 : 1e5);
+    const t = M.total[S];
+    return matched('total vs ' + rupees(limit)) + 'The total is ' + rupees(t) + ' for ' + SCEN_LABEL[S].toLowerCase() + ', which is <strong>' + rupees(Math.abs(t - limit)) + (t > limit ? ' over' : ' under') + '</strong> ' + rupees(limit) + '.';
+  }
+  if (/\b(total|overall|whole|entire|grand|budget|how much|cost|sum|spend)\b/.test(low)) {
+    return matched('total budget') + 'Total budget: ' + both(M.total.confirmed, M.total.expected) + ', including ' + M.pct + '% contingency.<ul>' +
+      M.sections.filter((s) => s.confirmed || s.expected).map((s) => '<li>' + esc(s.name) + ': ' + rupees(s[S]) + '</li>').join('') + '</ul>';
+  }
+  return 'I couldn\'t match that to anything in the budget. Try naming an item ("LED walls", "cocktail dinner"), a section ("hotel", "food", "travel"), a vendor ("Taj", "Shobiz"), or ask "what is not costed yet?".';
+}
+
+// Lines whose notes mention the words, e.g. items a quote lists as not included.
+function notesMention(M, words) {
+  const ls = M.lines.filter((l) => l.kind === 'manual' && l.basis && words.every((t) => wordHit(t, qWords(l.basis))));
+  return ls.length ? '<ul>' + ls.slice(0, 5).map((l) => '<li><strong>' + esc(l.item) + '</strong>: “' + esc(l.basis) + '”</li>').join('') + '</ul>' : '';
 }
