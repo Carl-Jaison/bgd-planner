@@ -156,7 +156,12 @@
   tr.b-sec td { background: var(--chip); font-weight: 700; cursor: pointer; }
   tr.b-sec .caret { display: inline-block; width: 14px; color: var(--muted); }
   tr.b-sub td { font-weight: 600; color: var(--ink-2); padding-left: 30px; border-top: 1px solid var(--line); }
-  tr.b-line td:first-child { padding-left: 46px; }
+  tr.b-line td:first-child { padding-left: 24px; }
+  .b-caret { border: 0; background: none; cursor: pointer; width: 22px; padding: 0; margin-right: 2px; color: var(--muted, #888); font-size: 16px; transition: transform .15s; display: inline-block; }
+  .b-caret:hover { color: inherit; }
+  .b-caret.open { transform: rotate(90deg); }
+  .b-caret-gap { display: inline-block; width: 24px; }
+  .b-note { margin: 4px 0 2px 24px; }
   tr.b-grand td { font-weight: 800; font-size: 16px; background: #faf9f6; border-top: 2px solid var(--ink); }
   .b-tools { display: flex; gap: 8px; align-items: center; padding: 12px 14px; border-bottom: 1px solid var(--line); }
   .b-tools .grow { flex: 1; }

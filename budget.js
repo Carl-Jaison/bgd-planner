@@ -5,6 +5,7 @@ let BUDGET = null;
 let budgetScenario = null; // 'confirmed' or 'expected', remembered per browser
 const budgetOpen = {}; // section → collapsed?
 const budgetChat = [];  // {q, a} for this visit
+const budgetNotesOpen = new Set();  // line IDs whose description is expanded
 
 function loadBudget() {
   budgetScenario = budgetScenario || load('bgd-budget-scenario') || 'confirmed';
@@ -86,9 +87,13 @@ function renderBudget() {
         const qty = l.kind === 'flight' ? (S === 'confirmed' ? l.nConf : l.nExp) : l.qty;
         const qtyTxt = qty !== '' && qty != null ? inr.format(qty) + ' ' + esc(l.unit || '') : '';
         const rateTxt = l.rate !== '' && l.rate != null ? rupees(l.rate) : '';
-        rows += '<tr class="b-line clickable" data-line="' + esc(l.id) + '"><td>' + esc(l.item) +
+        const hasNote = l.basis && l.kind !== 'flight';
+        const noteOpen = hasNote && budgetNotesOpen.has(l.id);
+        rows += '<tr class="b-line clickable" data-line="' + esc(l.id) + '"><td>' +
+          (hasNote ? '<button class="b-caret' + (noteOpen ? ' open' : '') + '" data-note="' + esc(l.id) + '" aria-expanded="' + noteOpen + '" title="' + (noteOpen ? 'Hide' : 'Show') + ' details">▸</button>' : '<span class="b-caret-gap"></span>') +
+          esc(l.item) +
           (l.kind === 'flight' ? ' <span class="pill low">live</span>' : ' <span class="pill' + (l.status === 'Contract' || l.status === 'Actual' ? ' yes' : l.status === 'Quote' ? ' maybe' : '') + '">' + esc(l.status) + '</span>') +
-          (l.basis && l.kind !== 'flight' ? '<div class="muted small">' + esc(l.basis) + '</div>' : '') + '</td>' +
+          (noteOpen ? '<div class="muted small b-note">' + esc(l.basis) + '</div>' : '') + '</td>' +
           '<td class="n">' + qtyTxt + '</td><td class="n">' + rateTxt + '</td><td class="n muted small">' + (l.gst ? esc(l.gst) + '% GST' : '') + '</td>' +
           '<td class="n">' + amt(l[S]) + '</td><td></td></tr>';
       });
@@ -131,6 +136,12 @@ function renderBudget() {
   $$('#tab-budget tr[data-line]').forEach((tr) => tr.onclick = () => {
     const l = M.lines.find((x) => x.id === tr.dataset.line);
     if (l.kind === 'flight') showFlightGroup(l); else if (editable) editBudgetLine(l); else showBudgetLine(l);
+  });
+  $$('#tab-budget [data-note]').forEach((b) => b.onclick = (e) => {
+    e.stopPropagation();
+    const id = b.dataset.note;
+    if (budgetNotesOpen.has(id)) budgetNotesOpen.delete(id); else budgetNotesOpen.add(id);
+    const y = window.scrollY; renderBudget(); window.scrollTo(0, y);
   });
   $$('#tab-budget [data-addline]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); const [s, sb] = b.dataset.addline.split('|'); editBudgetLine({ section: s, sub: sb }); });
   if ($('#b-add')) $('#b-add').onclick = () => editBudgetLine(null);
