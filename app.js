@@ -250,8 +250,51 @@ function stats(people) {
   };
 }
 
+/* Countries for the foreign-based view. Order matters: first match wins. */
+const COUNTRIES = [
+  ['USA', 'North America', /\busa\b|\bu\.s\.|\bus\b|united states|washington|new york|california|stanford|cambridge, usa|boston|chicago|princeton|\bla\b|los angeles|san francisco|san diego|arlington|fairfax|maryland|bloomington|evanston|portland|new orleans|new haven|austin|philadelphia|ithaca|monterey|newport|berkeley|new jersey/i],
+  ['Canada', 'North America', /canada|ottawa|toronto|vancouver|victoria|montreal/i],
+  ['UK', 'Europe & UK', /\buk\b|united kingdom|london|oxford|cambridge, uk|bath\b|birmingham|edinburgh/i],
+  ['France', 'Europe & UK', /france|paris/i], ['Germany', 'Europe & UK', /germany|berlin|kiel|munich/i],
+  ['Belgium', 'Europe & UK', /belgium|brussels/i], ['Netherlands', 'Europe & UK', /netherlands|amsterdam|the hague/i],
+  ['Switzerland', 'Europe & UK', /switzerland|geneva|basel|bern\b|zurich/i], ['Italy', 'Europe & UK', /italy|rome/i],
+  ['Spain', 'Europe & UK', /spain|madrid/i], ['Sweden', 'Europe & UK', /sweden|stockholm|gothenburg/i],
+  ['Norway', 'Europe & UK', /norway|oslo/i], ['Denmark', 'Europe & UK', /denmark|copenhagen/i],
+  ['Finland', 'Europe & UK', /finland|helsinki/i], ['Poland', 'Europe & UK', /poland|warsaw/i],
+  ['Bulgaria', 'Europe & UK', /bulgaria|sofia/i], ['Ukraine', 'Europe & UK', /ukraine|kyiv/i],
+  ['Russia', 'Europe & UK', /russia|moscow/i], ['Türkiye', 'Middle East', /turk|ankara|istanbul/i],
+  ['Israel', 'Middle East', /israel|tel aviv|jerusalem/i], ['UAE', 'Middle East', /\buae\b|dubai|abu dhabi/i],
+  ['Iran', 'Middle East', /iran|tehran/i], ['Afghanistan', 'South Asia', /afghanistan|kabul/i],
+  ['Sri Lanka', 'South Asia', /sri lanka|colombo/i], ['Nepal', 'South Asia', /nepal|kathmandu/i],
+  ['Bhutan', 'South Asia', /bhutan|thimphu/i], ['Maldives', 'South Asia', /maldives/i], ['Bangladesh', 'South Asia', /bangladesh|dhaka/i],
+  ['Singapore', 'Southeast Asia', /singapore/i], ['Indonesia', 'Southeast Asia', /indonesia|jakarta/i],
+  ['Thailand', 'Southeast Asia', /thailand|bangkok|chiang mai/i],
+  ['Japan', 'East Asia', /japan|tokyo|kobe/i], ['China', 'East Asia', /china|beijing|shanghai/i],
+  ['Hong Kong', 'East Asia', /hong kong/i], ['Taiwan', 'East Asia', /taiwan|taipei/i], ['South Korea', 'East Asia', /korea|seoul/i],
+  ['Australia', 'Australia & NZ', /australia|canberra|sydney|melbourne|brisbane|perth/i],
+  ['New Zealand', 'Australia & NZ', /new zealand|auckland|wellington/i],
+  ['Mauritius', 'Africa', /mauritius/i], ['Kenya', 'Africa', /kenya|nairobi/i], ['Zimbabwe', 'Africa', /zimbabwe/i], ['Botswana', 'Africa', /botswana/i],
+  ['Barbados', 'Latin America & Caribbean', /barbados/i], ['Brazil', 'Latin America & Caribbean', /brazil|sao paulo/i],
+  ['Argentina', 'Latin America & Caribbean', /argentina/i],
+];
+function countryOf(loc) {
+  for (const [c, r, re] of COUNTRIES) if (re.test(loc || '')) return { country: c, region: r };
+  return { country: 'Other / unclear', region: 'Other / unclear' };
+}
+let dashView = load('bgd-dash-view') === 'foreign' ? 'foreign' : 'all';
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-dashview]');
+  if (!b || b.dataset.dashview === dashView) return;
+  dashView = b.dataset.dashview;
+  store('bgd-dash-view', dashView === 'all' ? null : dashView);
+  renderDashboard();
+});
+
 function renderDashboard() {
-  const P = SNAP.people;
+  const ALL = SNAP.people;
+  const FOREIGN = ALL.filter((p) => p.region === 'International');
+  const foreign = dashView === 'foreign';
+  const P = foreign ? FOREIGN : ALL;
   const s = stats(P);
   const multi = P.filter((p) => p.lists.length > 1).length;
   const conv = s.invited.length ? Math.round((s.yes.length / s.invited.length) * 100) : 0;
@@ -263,7 +306,7 @@ function renderDashboard() {
     let rows = groups.map((g) => {
       const t = stats(g.people);
       return '<tr><td>' + esc(g.label) + '</td>' +
-        ['all', 'invited', 'yes', 'no', 'maybe', 'awaiting'].map((k) => '<td class="n">' + numLink(pop(g.label + ' · ' + LABELS[k], t[k])) + '</td>').join('') + '</tr>';
+        ['all', 'invited', 'yes', 'no', 'maybe', 'awaiting'].map((k) => '<td class="n">' + numLink(pop(fx + g.label + ' · ' + LABELS[k], t[k])) + '</td>').join('') + '</tr>';
     }).join('');
     return '<div class="card"><table><thead><tr><th>' + esc(title) + '</th><th class="n">People</th><th class="n">Invited</th><th class="n">Confirmed</th><th class="n">Declined</th><th class="n">Maybe</th><th class="n">Awaiting</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
   };
@@ -271,28 +314,55 @@ function renderDashboard() {
   const cats = ['Cat A', 'Cat B', 'Cat C', 'Press', 'Other', 'Unspecified'];
   const byCat = cats.map((c) => ({ label: c, people: P.filter((p) => p.category === c) })).filter((g) => g.people.length);
 
+  const unknownLoc = ALL.filter((p) => p.region === 'Unknown').length;
+  const switcher = '<div class="seg" role="tablist">' +
+    '<button class="seg-btn' + (foreign ? '' : ' active') + '" data-dashview="all">All invitees <span>' + ALL.length + '</span></button>' +
+    '<button class="seg-btn' + (foreign ? ' active' : '') + '" data-dashview="foreign">Foreign-based <span>' + FOREIGN.length + '</span></button></div>';
+  const fx = foreign ? 'Foreign-based · ' : '';
+
+  let countrySections = '';
+  if (foreign) {
+    const groupBy = (key) => {
+      const m = {};
+      P.forEach((p) => { const k = countryOf(p.location)[key]; (m[k] = m[k] || []).push(p); });
+      return Object.keys(m).map((k) => ({ label: k, people: m[k] }))
+        .sort((a, b) => (a.label === 'Other / unclear') - (b.label === 'Other / unclear') || stats(b.people).yes.length - stats(a.people).yes.length || b.people.length - a.people.length);
+    };
+    countrySections =
+      '<div class="section"><div class="section-head"><h2 class="section-title">By region</h2></div>' + breakdown('Region', groupBy('region')) + '</div>' +
+      '<div class="section"><div class="section-head"><h2 class="section-title">By country</h2></div>' + breakdown('Country', groupBy('country')) +
+      '<p class="note">Country is read from the Location column. Sorted by confirmed guests, then by people on the lists.</p></div>';
+  }
+
   $('#tab-dashboard').innerHTML =
     warnings(SNAP.warnings) +
-    '<div class="section"><div class="section-head"><h2 class="section-title">Invite status — all lists combined</h2><span class="spacer"></span>' + refreshBtn() + '</div>' +
+    '<div class="dash-switch">' + switcher + '<span class="spacer"></span>' + refreshBtn() + '</div>' +
+    '<div class="section"><div class="section-head"><h2 class="section-title">' + (foreign ? 'Foreign-based invitees — invite status' : 'Invite status — all lists combined') + '</h2></div>' +
     '<div class="tiles">' +
-      tile('Total people', P.length, 'c-ink', pop('Everyone on the invitee lists', P)) +
-      tile('Invited', s.invited.length, 'c-amber', pop('Invited', s.invited)) +
-      tile('Confirmed', s.yes.length, 'c-green', pop('Confirmed (RSVP yes)', s.yes)) +
-      tile('Declined', s.no.length, 'c-red', pop('Declined', s.no)) +
-      tile('Maybe / TBC', s.maybe.length, 'c-amber', pop('Maybe / TBC', s.maybe)) +
-      tile('Awaiting reply', s.awaiting.length, 'c-ink', pop('Invited, no reply yet', s.awaiting)) +
+      tile(foreign ? 'Foreign-based people' : 'Total people', P.length, 'c-ink', pop(foreign ? 'Foreign-based invitees' : 'Everyone on the invitee lists', P)) +
+      tile('Invited', s.invited.length, 'c-amber', pop(fx + 'Invited', s.invited)) +
+      tile('Confirmed', s.yes.length, 'c-green', pop(fx + 'Confirmed (RSVP yes)', s.yes)) +
+      tile('Declined', s.no.length, 'c-red', pop(fx + 'Declined', s.no)) +
+      tile('Maybe / TBC', s.maybe.length, 'c-amber', pop(fx + 'Maybe / TBC', s.maybe)) +
+      tile('Awaiting reply', s.awaiting.length, 'c-ink', pop(fx + 'Invited, no reply yet', s.awaiting)) +
       tile('Conversion rate', conv + '%', 'c-green', null, 'Confirmed ÷ Invited') +
     '</div>' +
     '<p class="note">Reads ' + esc(SNAP.lists.join(', ')) + ' (launch lists are excluded). ' +
       (multi ? multi + ' people appear on more than one list and are counted once. ' : '') +
-      '"Invited" means Invite Status is SENT or an RSVP has been recorded. Click any number to see the names.</p>' +
+      '"Invited" means Invite Status is SENT or an RSVP has been recorded. Click any number to see the names.' +
+      (foreign ? ' Foreign-based means the Location column names a place outside India. ' + unknownLoc + ' people with no location (or "to verify") are left out of this view.' : '') + '</p>' +
     '</div>' +
 
     '<div class="section"><div class="section-head"><h2 class="section-title">Rooms &amp; flights at a glance</h2></div><div class="tiles">' +
-      tile('Rooms remaining', roomsLeft, roomsLeft < 0 ? 'c-red' : 'c-green', null, 'of ' + (set.totalRooms - set.staffRooms) + ' for attendees') +
-      tile('Rooms assigned', P.filter((p) => p.needsRoom).length, 'c-ink', pop('Rooms assigned to attendees', P.filter((p) => p.needsRoom))) +
-      tile('Flights needed', flights.length, 'c-blue', pop('Confirmed guests who need a flight', flights)) +
+      (foreign ? '' : tile('Rooms remaining', roomsLeft, roomsLeft < 0 ? 'c-red' : 'c-green', null, 'of ' + (set.totalRooms - set.staffRooms) + ' for attendees')) +
+      tile('Rooms assigned', P.filter((p) => p.needsRoom).length, 'c-ink', pop(fx + 'Rooms assigned to attendees', P.filter((p) => p.needsRoom))) +
+      tile('Flights needed', flights.length, 'c-blue', pop(fx + 'Confirmed guests who need a flight', flights)) +
+      (foreign ? ['Business', 'Premium Economy', 'Economy', 'Not decided'].map((c) => {
+        const f = flights.filter((p) => p.flightClass === c);
+        return f.length ? tile(c === 'Not decided' ? 'Class not set' : c, f.length, 'c-blue', pop(fx + c + ' flights', f)) : '';
+      }).join('') : '') +
     '</div></div>' +
+    countrySections +
 
     '<div class="section"><div class="section-head"><h2 class="section-title">By list</h2></div>' + breakdown('List', byList) +
     '<p class="note">Someone on two lists is counted in both rows here.</p></div>' +
