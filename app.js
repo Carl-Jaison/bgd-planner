@@ -261,7 +261,7 @@ function loadSnapshot(force) {
     SNAP = snap;
     renderDashboard();
     renderRooms();
-    if (force) toast('Updated from the spreadsheets');
+    if (force) toast('Updated from the ' + (SNAP.sheetName || 'spreadsheets'));
   }).catch(() => {});
 }
 function refreshBtn() {
@@ -378,7 +378,7 @@ function renderDashboard() {
       tile('Awaiting reply', s.awaiting.length, 'c-ink', pop(fx + 'Invited, no reply yet', s.awaiting)) +
       tile('Conversion rate', conv + '%', 'c-green', null, 'Confirmed ÷ Invited') +
     '</div>' +
-    '<p class="note">Reads ' + esc(SNAP.lists.join(', ')) + ' (launch lists are excluded). ' +
+    '<p class="note">Reads ' + (SNAP.sheetName ? 'the <strong>' + esc(SNAP.sheetName) + '</strong>: ' : '') + esc(SNAP.lists.join(', ')) + ' (launch lists are excluded). ' +
       (multi ? multi + ' people appear on more than one list and are counted once. ' : '') +
       '"Invited" means Invite Status is SENT or an RSVP has been recorded. Click any number to see the names.' +
       (foreign ? ' Foreign-based means the Location column names a place outside India. ' + unknownLoc + ' people with no location (or "to verify") are left out of this view.' : '') + '</p>' +

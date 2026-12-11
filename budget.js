@@ -17,7 +17,7 @@ function loadBudget() {
 
 const SCEN_LABEL = { confirmed: 'Confirmed guests', expected: 'Everyone invited' };
 
-// All lines, including flight lines built from the invitee sheets and contingency.
+// All lines, including flight lines built from the BGD Invitee Sheet and contingency.
 function budgetModel() {
   const B = BUDGET;
   const lines = B.lines.map((l) => Object.assign({ kind: 'manual' }, l));
@@ -34,7 +34,7 @@ function budgetModel() {
       sub: g.domestic ? 'Domestic flights' : 'International flights',
       item: g.cls + (g.domestic ? '' : ' · ' + g.region), unit: 'return fares', rate: g.fare,
       nConf: g.nConf, nExp: g.nExp, confirmed: g.nConf * g.fare, expected: g.nExp * g.fare,
-      basis: 'Live from the invitee sheets × fare assumption for ' + g.region, status: 'Estimate', group: g,
+      basis: 'Live from the BGD Invitee Sheet × fare assumption for ' + g.region, status: 'Estimate', group: g,
     });
   });
   const sum = (arr, s) => arr.reduce((a, l) => a + (l[s] || 0), 0);
@@ -128,7 +128,7 @@ function renderBudget() {
       (editable ? '<button class="btn small primary" id="b-add">Add line</button><button class="btn small" id="b-fares">Fare assumptions &amp; contingency</button>' : '<button class="btn small" id="b-fares">Fare assumptions</button>') +
       '<span class="grow"></span><button class="btn small" id="b-reload">Refresh</button></div>' +
       '<table class="b-table"><thead><tr><th>Item</th><th class="n">Qty</th><th class="n">Rate</th><th class="n"></th><th class="n">Amount (' + esc(SCEN_LABEL[S].toLowerCase()) + ')</th><th class="n">Share</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
-    '<p class="note">Flights are worked out live from the invitee sheets: Business class for guests offered it (from the Airfare column or notes), Premium Economy for everyone else, at the return fare for the region they are based in. <strong>Confirmed guests</strong> counts only those who said Yes; <strong>Everyone invited</strong> adds those still to reply (an upper limit). Other lines are typed in and are the same in both views.</p>';
+    '<p class="note">Flights are worked out live from the BGD Invitee Sheet: Business class for guests offered it (from the Airfare column or notes), Premium Economy for everyone else, at the return fare for the region they are based in. <strong>Confirmed guests</strong> counts only those who said Yes; <strong>Everyone invited</strong> adds those still to reply (an upper limit). Other lines are typed in and are the same in both views.</p>';
 
   // events
   $$('#tab-budget [data-scen]').forEach((b) => b.onclick = () => { budgetScenario = b.dataset.scen; store('bgd-budget-scenario', budgetScenario); renderBudget(); });
@@ -170,7 +170,7 @@ function showFlightGroup(l) {
     '<p class="muted">' + ppl.length + ' × ' + rupees(l.rate) + ' return = <strong>' + rupees(ppl.length * l.rate) + '</strong> (' + esc(SCEN_LABEL[S].toLowerCase()) + ')</p>' +
     '<table><thead><tr><th>Guest</th><th>Based in</th><th>RSVP</th></tr></thead><tbody>' +
     ppl.map((p) => '<tr><td>' + esc(p.name) + '</td><td>' + esc(p.location || '—') + '</td><td>' + rsvpPill(p.rsvp === 'Awaiting' ? '' : p.rsvp) + '</td></tr>').join('') +
-    '</tbody></table><p class="note">To change a fare, use "Fare assumptions". To change who is counted, update the invitee sheet (RSVP, location, airfare offered or notes) and refresh.</p>');
+    '</tbody></table><p class="note">To change a fare, use "Fare assumptions". To change who is counted, update the BGD Invitee Sheet (RSVP, location, airfare offered or notes) and refresh.</p>');
 }
 
 function showBudgetLine(l) {
@@ -378,7 +378,7 @@ function answerBudget(q) {
     return matched('GST') + 'GST in the typed-in lines: ' + both(g('confirmed'), g('expected')) + '. Flight fares are taken as all-in.';
   }
   if (/\b(assumptions?|fare table|rates? used|how (are|is|were|was) .*(calculated|worked out|estimated))\b/.test(low)) {
-    return matched('fare assumptions') + 'Flights are worked out from the invitee sheets: Business for guests offered it, Premium Economy for everyone else, at a return fare for the region they are based in:<ul>' + BUDGET.fares.map((f) => '<li>' + esc(f.region) + ': ' + rupees(f.business) + ' / ' + rupees(f.premium) + '</li>').join('') + '</ul>Change them under "Fare assumptions".';
+    return matched('fare assumptions') + 'Flights are worked out from the BGD Invitee Sheet: Business for guests offered it, Premium Economy for everyone else, at a return fare for the region they are based in:<ul>' + BUDGET.fares.map((f) => '<li>' + esc(f.region) + ': ' + rupees(f.business) + ' / ' + rupees(f.premium) + '</li>').join('') + '</ul>Change them under "Fare assumptions".';
   }
   if (/\bhow many (people|guests|attendees|participants|delegates|speakers)\b/.test(low) && !/\b(flights?|fly|flying|business|premium|economy|tickets?)\b/.test(low)) {
     return matched('guest counts') + '<strong>' + G.confirmed + '</strong> guests have confirmed and <strong>' + G.expected + '</strong> have been invited and not declined. The event is planned for 300–350 people in all.';
