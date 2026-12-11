@@ -5,6 +5,7 @@ let SNAP = null;
 let DONORS = null;
 let TASKS = null;
 let MEMBERS = null;
+let PASSWORD = null;
 const POPS = {};
 let popSeq = 0;
 const LOADED = {};
@@ -145,8 +146,38 @@ function showLogin() {
   $('#boot').classList.add('hidden');
   $('#app').classList.add('hidden');
   $('#login').classList.remove('hidden');
-  setupGoogleSignIn();
+  if (loginReady) return;
+  loginReady = true;
+  post('config').then((cfg) => loginStep(cfg.passwordSet ? 'password' : 'email', cfg.passwordSet))
+    .catch((e) => { loginReady = false; loginStep('password', true); $('#login-msg').textContent = e.message; });
 }
+/* Everyone uses the shared password; Owners can switch to an emailed code. */
+let loginReady = false;
+function loginStep(step, hasPassword) {
+  $('#login-step-password').classList.toggle('hidden', step !== 'password');
+  $('#login-step-email').classList.toggle('hidden', step !== 'email');
+  $('#login-step-code').classList.add('hidden');
+  $('#google-signin').classList.add('hidden');
+  $('#login-use-password').classList.toggle('hidden', !hasPassword);
+  $('#login-msg').textContent = '';
+  if (step === 'email') setupGoogleSignIn();
+  $(step === 'password' ? '#login-password' : '#login-email').focus();
+}
+$('#login-owner').addEventListener('click', () => loginStep('email', true));
+$('#login-use-password').addEventListener('click', () => loginStep('password', true));
+$('#login-step-password').addEventListener('submit', (e) => {
+  e.preventDefault();
+  $('#login-password-go').disabled = true;
+  $('#login-msg').textContent = 'Checking…';
+  post('passwordSignIn', { password: $('#login-password').value }).then((r) => {
+    $('#login-password-go').disabled = false;
+    if (!r.ok) { $('#login-msg').textContent = r.message; $('#login-password').select(); return; }
+    $('#login-password').value = '';
+    $('#login-msg').textContent = '';
+    TOKEN = r.token; store('bgd-token', TOKEN);
+    start();
+  }).catch((err) => { $('#login-password-go').disabled = false; $('#login-msg').textContent = err.message; });
+});
 $('#login-send').addEventListener('click', () => {
   const email = $('#login-email').value.trim();
   $('#login-send').disabled = true;
@@ -795,18 +826,30 @@ function importTasks() {
 /* ============================================================= members */
 function loadMembers() {
   $('#tab-members').innerHTML = '<p class="muted">Loading…</p>';
-  return api('getMembers').then((m) => { MEMBERS = m; renderMembers(); }).catch(() => {});
+  return Promise.all([api('getMembers'), api('getPassword')]).then(([m, pw]) => { MEMBERS = m; PASSWORD = pw; renderMembers(); }).catch(() => {});
 }
 function renderMembers() {
+  const set = PASSWORD.isSet;
+  // With a shared password, the email list only matters for Owners.
+  const people = set ? MEMBERS.filter((m) => m.role === 'Owner') : MEMBERS;
   $('#tab-members').innerHTML =
-    '<div class="section"><div class="section-head"><h2 class="section-title">People with access</h2></div>' +
+    '<div class="section"><div class="section-head"><h2 class="section-title">Shared password</h2></div>' +
+    '<div class="card" style="padding:16px 20px"><form id="pw-form"><div class="form-grid" style="grid-template-columns:2fr 2fr 1fr auto;align-items:end">' +
+      '<div><label>' + (set ? 'New password (leave blank to keep the current one)' : 'Password') + '</label><input id="pw-new" type="password" autocomplete="new-password" placeholder="At least 10 characters"></div>' +
+      '<div><label>Type it again</label><input id="pw-again" type="password" autocomplete="new-password"></div>' +
+      '<div><label>People who use it can</label><select id="pw-role"><option value="Editor"' + (PASSWORD.role === 'Editor' ? ' selected' : '') + '>View and edit</option><option value="Viewer"' + (PASSWORD.role === 'Viewer' ? ' selected' : '') + '>View only</option></select></div>' +
+      '<div><button type="submit" class="btn primary" id="pw-save" style="margin-top:12px">' + (set ? 'Save' : 'Set password') + '</button></div>' +
+    '</div></form><p class="note">' + (set ? 'Password last set ' + esc(PASSWORD.setOn) + '. Anyone with the link and the password can get in. Changing it signs out everyone using the old one.'
+      : 'No password yet, so people still sign in with an emailed code. Once you set one, anyone with the link and the password can get in, and the emailed code works only for Owners.') + '</p></div></div>' +
+    '<div class="section"><div class="section-head"><h2 class="section-title">' + (set ? 'Owners' : 'People with access') + '</h2></div>' +
+    (set ? '<p class="note" style="margin:0 0 10px">Owners can also use "Owner sign-in" on the sign-in page, which emails them a code. Only Owners can open this tab and change the password.</p>' : '') +
     '<div class="card"><table><thead><tr><th>Email</th><th>Name</th><th>Role</th><th>Added</th><th></th></tr></thead><tbody>' +
-    MEMBERS.map((m) => '<tr><td>' + esc(m.email) + '</td><td>' + esc(m.name) + '</td><td><select data-role="' + esc(m.email) + '">' +
+    people.map((m) => '<tr><td>' + esc(m.email) + '</td><td>' + esc(m.name) + '</td><td><select data-role="' + esc(m.email) + '">' +
       ['Viewer', 'Editor', 'Owner'].map((r) => '<option' + (r === m.role ? ' selected' : '') + '>' + r + '</option>').join('') + '</select></td>' +
       '<td class="muted small">' + esc(m.addedBy || '') + '<br>' + esc(m.addedOn || '') + '</td>' +
       '<td>' + (m.email === ME.email ? '<span class="muted small">you</span>' : '<button class="btn link danger" data-remove="' + esc(m.email) + '">Remove</button>') + '</td></tr>').join('') +
     '</tbody></table></div></div>' +
-    '<div class="section"><div class="section-head"><h2 class="section-title">Invite someone</h2></div>' +
+    '<div class="section' + (set ? ' hidden' : '') + '"><div class="section-head"><h2 class="section-title">Invite someone</h2></div>' +
     '<div class="card" style="padding:16px 20px"><div class="form-grid" style="grid-template-columns:2fr 2fr 1fr auto;align-items:end">' +
       '<div><label>Email</label><input id="m-email" type="email" placeholder="name@example.com"></div>' +
       '<div><label>Name</label><input id="m-name" placeholder="Full name"></div>' +
@@ -815,6 +858,15 @@ function renderMembers() {
     '</div><p class="note">Then send them this page\'s link. They sign in by entering their email and the 6-digit code it receives — no Google or Claude account needed. ' +
     '<strong>Viewer</strong>: can see everything. <strong>Editor</strong>: can also change tasks and donor payments. <strong>Owner</strong>: can also manage people and room numbers.</p></div></div>';
 
+  $('#pw-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const pw = $('#pw-new').value.trim();
+    if (pw !== $('#pw-again').value.trim()) { toast('The two passwords don\'t match', true); return; }
+    if (!(set && !pw) && pw.length < 10) { toast('Please use at least 10 characters', true); return; }
+    $('#pw-save').disabled = true;
+    api('setPassword', { password: pw, role: $('#pw-role').value }).then((r) => { PASSWORD = r; renderMembers(); toast(pw ? 'Password set' : 'Saved'); })
+      .catch(() => { $('#pw-save').disabled = false; });
+  });
   $('#m-add').onclick = () => {
     api('saveMember', { email: $('#m-email').value, name: $('#m-name').value, role: $('#m-role').value })
       .then((m) => { MEMBERS = m; renderMembers(); toast('Added'); });

@@ -16,15 +16,22 @@
   <div id="login" class="login hidden">
     <div class="login-card">
       <div class="brand-lg">Bangalore Global Dialogue</div>
-      <div class="muted">Planner · invite-only</div>
+      <div class="muted">Planner</div>
       <div id="google-signin" class="hidden" style="margin-top:20px">
         <div id="google-btn"></div>
         <div class="or"><span>or</span></div>
       </div>
-      <div id="login-step-email">
+      <form id="login-step-password" class="hidden">
+        <label for="login-password">Password</label>
+        <input id="login-password" type="password" autocomplete="current-password">
+        <button id="login-password-go" type="submit" class="btn primary wide">Open the planner</button>
+        <button id="login-owner" type="button" class="btn link small">Owner sign-in</button>
+      </form>
+      <div id="login-step-email" class="hidden">
         <label for="login-email">Your email</label>
         <input id="login-email" type="email" placeholder="name@example.com" autocomplete="email">
         <button id="login-send" class="btn primary wide">Email me a sign-in code</button>
+        <button id="login-use-password" class="btn link small hidden">Use the password instead</button>
       </div>
       <div id="login-step-code" class="hidden">
         <label for="login-code">6-digit code</label>
